@@ -46,8 +46,7 @@ prepare: |
     # Install the snap that was copied into the test environment.
     snap install "$(ls ./opencode_*.snap | sort -r | head -n 1)" --dangerous --classic
 
-    # Install the desktop component built alongside the snap (v1 tracks only;
-    # v2 is CLI-only and has no component).
+    # Install the desktop component built alongside the snap, if present.
     if comp_file=$(ls ./opencode+desktop*.comp 2>/dev/null); then
       snap install "$comp_file" --dangerous
     fi
