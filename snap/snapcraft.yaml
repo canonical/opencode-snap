@@ -55,11 +55,12 @@ parts:
     plugin: nil
     source: https://github.com/anomalyco/opencode
     source-type: git
-    # Pin to the latest v2 tag (upstream publishes tags but no GitHub
-    # releases for v2).
-    source-tag: v2.4.4
+    source-tag: v2.6.6
     build-packages:
       - build-essential
+      - rustup
+    build-snaps:
+      - powershell/latest/stable
     build-environment:
       - OPENCODE_CHANNEL: prod
       - SENTRY_AUTH_TOKEN: ""
@@ -81,12 +82,21 @@ parts:
       # Set snap version to the same value.
       craftctl set version="$OPENCODE_VERSION"
 
-      # Build opencode CLI from source
-      cd packages/cli
+      # Build the Rune Web bundle before the CLI embeds it. Rustup uses
+      # the toolchain pinned in packages/desktop/rust-toolchain.toml.
+      (
+        cd packages/desktop
+        rustup target add wasm32-unknown-unknown
+        export PATH="$HOME/.cargo/bin:$PATH"
+        bindgen_version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
+        cargo install wasm-bindgen-cli --version "$bindgen_version" --locked
+        # The CLI compresses the assets when it embeds them.
+        CARGO_INCREMENTAL=0 powershell -NoProfile -File scripts/web.ps1 -NoServe -FastRelease
+      )
 
-      # Build baseline binary (for CPUs without AVX2)
-      echo "Building baseline binary..."
-      bun run script/build.ts --baseline
+      # Build only the native Linux target (baseline on amd64).
+      cd packages/cli
+      bun run script/build.ts --single --baseline
 
       # Install the CLI binary
       case "$CRAFT_ARCH_BUILD_FOR" in

@@ -7,20 +7,11 @@ details: |
     `mannequin replay` and verifies that the opencode snap produces the
     recorded answer without touching the real backend.
 
-    The session under ./recordings/joke was captured once against
-    https://ai.zygoon.pl with `mannequin record` while running
-    `opencode run -m zygoon/qwen3.8:27b "Tell me a joke about AI"`
-    in an empty directory. It contains two exchanges, in order:
-
-      1. POST /chat/completions  (opencode's session-title generation)
-      2. POST /chat/completions  (the actual joke answer)
-
-    Mannequin replays responses FIFO per method+path and does not match on
-    request bodies, so replaying requires the same request sequence that was
-    recorded — which is exactly what running the same opencode command in a
-    fresh empty directory produces. Any timestamp embedded in the request
-    body differs between runs; mannequin logs a warning and still serves the
-    recorded response.
+    The joke response under ./recordings/joke was captured once against
+    https://ai.zygoon.pl with `mannequin record`. The test disables automatic
+    session titles so the only request is the chat completion for the joke.
+    Mannequin matches the request after ignoring prompt text, tool schemas,
+    and token-limit fields that vary with the build and environment.
 
     The mannequin snap is strictly confined. Spread delivers the project at
     /root/opencode-snap and tests run as root, so the recordings live under
@@ -32,8 +23,7 @@ details: |
       1. Starts `mannequin replay` on 127.0.0.1:8090 serving ./recordings.
       2. Creates an empty scratch directory with a project-local
          opencode.json that redefines the `zygoon` provider with
-         baseURL http://127.0.0.1:8090 (the global opencode config and its
-         API key are reused; no credentials are stored in this repo).
+         baseURL http://127.0.0.1:8090, which requires no credentials.
       3. Runs `opencode run -m zygoon/qwen3.8:27b "Tell me a joke about AI"`
          there and asserts the output contains the recorded punchline with
          MATCH.
@@ -51,7 +41,7 @@ execute: |
     SESSION="joke"
     PORT=8090
 
-    # The recorded punchline (see recordings/joke/exchange-002/response.json).
+    # The recorded punchline (see recordings/joke/exchange-001/response.json).
     JOKE_PUNCHLINE="It had too many unresolved layers."
 
     # 1. Serve the recorded session offline, as a transient systemd unit so
@@ -63,6 +53,8 @@ execute: |
     systemd-run --unit=mannequin-replay-joke --description="mannequin replay (joke)" \
         --collect \
         snap run mannequin replay -session "$SESSION" -port "$PORT" \
+            -ignore-field messages.content -ignore-field tools \
+            -ignore-field max_tokens -ignore-field max_completion_tokens \
             -recordings-dir "$RECORDINGS_DIR"
 
     # Wait for the replay port to accept connections (bounded, no fixed sleep).
@@ -87,6 +79,7 @@ execute: |
     cat >"$WORK/opencode.json" <<'EOF'
     {
       "$schema": "https://opencode.ai/config.json",
+      "agents": { "title": { "disabled": true } },
       "provider": {
         "zygoon": {
           "name": "ai.zygoon.pl",
